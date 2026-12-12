@@ -23,7 +23,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       - name: Unit tests and unsigned release APK
-        run: ./gradlew testReleaseUnitTest assembleRelease -PunsignedRelease
+        run: ./gradlew testDebugUnitTest assembleRelease -PunsignedRelease
 
       - uses: actions/upload-artifact@v7
         with:
