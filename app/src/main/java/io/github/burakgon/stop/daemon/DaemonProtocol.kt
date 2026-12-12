@@ -26,6 +26,9 @@ object StopReasons {
 
     /** Stopped on request, from the app, the tile or the shortcut. */
     const val MANUAL = "manual"
+
+    /** Under the Recents rule, and its last task was swiped away from Recents. */
+    const val SWIPED = "swiped"
 }
 
 /** Everything the daemon enforces, pushed by the app as one document. */
@@ -40,7 +43,14 @@ data class DaemonConfig(
     val rules: Map<String, Rule>,
     val protectedPackages: Set<String>,
 ) {
-    data class Rule(val uid: Int, val blocked: Boolean, val graceMs: Long? = null)
+    /**
+     * [blocked] is the "after leaving" rule (stopped once the grace period after leaving runs
+     * out); [recents] is the "swiped from Recents" rule (kept while it has a task in Recents,
+     * stopped as soon as it leaves Recents). Either, both or neither can be set.
+     */
+    data class Rule(val uid: Int, val blocked: Boolean, val graceMs: Long? = null, val recents: Boolean = false) {
+        val managed: Boolean get() = blocked || recents
+    }
 
     fun toJson(): String = JSONObject().apply {
         put("enabled", enabled)
@@ -54,6 +64,7 @@ data class DaemonConfig(
                 put(pkg, JSONObject().apply {
                     put("uid", rule.uid)
                     put("blocked", rule.blocked)
+                    if (rule.recents) put("recents", true)
                     rule.graceMs?.let { put("graceMs", it) }
                 })
             }
@@ -72,6 +83,7 @@ data class DaemonConfig(
                     uid = r.getInt("uid"),
                     blocked = r.getBoolean("blocked"),
                     graceMs = if (r.has("graceMs")) r.getLong("graceMs") else null,
+                    recents = r.optBoolean("recents", false),
                 )
             }
             val protectedJson = o.optJSONArray("protected") ?: JSONArray()
@@ -137,6 +149,8 @@ data class RunningApp(
     /** Milliseconds until the daemon stops it, or -1 when no stop is scheduled. */
     val stopInMs: Long,
     val reason: String?,
+    /** Under only the Recents rule and kept because it still has a task in Recents. */
+    val keptInRecents: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("pkg", packageName)
@@ -144,6 +158,7 @@ data class RunningApp(
         put("inUse", inUse)
         put("stopInMs", stopInMs)
         reason?.let { put("reason", it) }
+        if (keptInRecents) put("keptInRecents", true)
     }
 
     companion object {
@@ -157,6 +172,7 @@ data class RunningApp(
                     inUse = o.optBoolean("inUse"),
                     stopInMs = o.optLong("stopInMs", -1),
                     reason = if (o.has("reason")) o.getString("reason") else null,
+                    keptInRecents = o.optBoolean("keptInRecents", false),
                 )
             }
         }

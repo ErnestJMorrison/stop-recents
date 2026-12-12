@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.ApplicationExitInfo
 import android.app.IActivityManager
+import android.app.ITaskStackListener
 import android.app.IUidObserver
 import android.app.usage.IUsageStatsManager
 import android.content.pm.ApplicationInfo
@@ -46,6 +47,23 @@ internal class SystemApis {
     private val exitReasonsMethod: Method? = am.javaClass.methods.firstOrNull {
         it.name == "getHistoricalProcessExitReasons" && it.parameterTypes.size == 4
     }
+
+    /** Tasks moved to the activity task manager in Android 10; before that they're on [am]. */
+    private val tasks: Any by lazy {
+        try {
+            ServiceManager.getService("activity_task")?.let { binder ->
+                Class.forName("android.app.IActivityTaskManager\$Stub")
+                    .getMethod("asInterface", IBinder::class.java)
+                    .invoke(null, binder)
+            } ?: am
+        } catch (_: Throwable) {
+            am
+        }
+    }
+    private val recentTasksMethod: Method? by lazy {
+        tasks.javaClass.methods.firstOrNull { it.name == "getRecentTasks" && it.parameterTypes.size == 3 }
+    }
+    private val taskInfoFields = HashMap<String, java.lang.reflect.Field?>()
 
     fun registerUidObserver(observer: IUidObserver): Boolean {
         val which = amConstant("UID_OBSERVER_PROCSTATE", 1) or amConstant("UID_OBSERVER_GONE", 2)
@@ -104,6 +122,64 @@ internal class SystemApis {
         }
     } catch (_: Throwable) {
         null
+    }
+
+    /** Asks to be told about every change to the task list. False if the system refused. */
+    fun registerTaskListener(listener: ITaskStackListener): Boolean = try {
+        val method = tasks.javaClass.methods.first { it.name == "registerTaskStackListener" && it.parameterTypes.size == 1 }
+        method.invoke(tasks, listener)
+        true
+    } catch (e: Throwable) {
+        Log.w(TAG, "registerTaskStackListener failed, reading Recents on a timer instead", e)
+        false
+    }
+
+    fun unregisterTaskListener(listener: ITaskStackListener) {
+        try {
+            tasks.javaClass.methods.first { it.name == "unregisterTaskStackListener" && it.parameterTypes.size == 1 }
+                .invoke(tasks, listener)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Packages that own a task the Recents screen shows for [userId] (the app a task was started
+     * for, as Recents labels it), or null if Android wouldn't say.
+     */
+    fun recentTaskPackages(userId: Int): Set<String>? = try {
+        val slice = recentTasksMethod?.invoke(tasks, MAX_RECENT_TASKS, RECENT_IGNORE_UNAVAILABLE, userId)
+        if (slice == null) {
+            null
+        } else {
+            val list = slice.javaClass.getMethod("getList").invoke(slice) as List<*>
+            val packages = HashSet<String>()
+            for (task in list) {
+                if (task !is ActivityManager.RecentTaskInfo) continue
+                task.baseIntent?.component?.packageName?.let(packages::add)
+                for (name in TASK_COMPONENT_FIELDS) {
+                    (taskComponent(task, name))?.packageName?.let(packages::add)
+                }
+            }
+            packages
+        }
+    } catch (e: Throwable) {
+        Log.w(TAG, "getRecentTasks failed", e)
+        null
+    }
+
+    private fun taskComponent(task: Any, name: String): android.content.ComponentName? {
+        val field = taskInfoFields.getOrPut(name) {
+            try {
+                task.javaClass.getField(name)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        return try {
+            field?.get(task) as android.content.ComponentName?
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /**
@@ -201,6 +277,10 @@ internal class SystemApis {
         private const val SHELL_PACKAGE = "com.android.shell"
         private const val RECENT_EXITS = 5
         private const val SUBREASON_KILL_BACKGROUND = 24
+        private const val MAX_RECENT_TASKS = 1_000
+        /** ActivityManager.RECENT_IGNORE_UNAVAILABLE: what the Recents screen itself asks for. */
+        private const val RECENT_IGNORE_UNAVAILABLE = 0x0002
+        private val TASK_COMPONENT_FIELDS = arrayOf("realActivity", "baseActivity")
         const val PER_USER_RANGE = 100_000
         private val APP_UID_RANGE = 10_000..19_999
 

@@ -118,6 +118,13 @@ class AppGraph(val context: Context) {
         sync.awaitInSync(SYNC_TIMEOUT_MS)
     }
 
+    /** Puts apps under the "swiped from Recents" rule (or takes them out) and waits for the daemon. */
+    suspend fun setRecents(packageNames: Collection<String>, recents: Boolean) {
+        rules.setRecents(packageNames, recents, RuleMode.ALLOW)
+        packageNames.forEach(notifications::cancelNewApp)
+        sync.awaitInSync(SYNC_TIMEOUT_MS)
+    }
+
     private companion object {
         const val SYNC_TIMEOUT_MS = 8_000L
     }

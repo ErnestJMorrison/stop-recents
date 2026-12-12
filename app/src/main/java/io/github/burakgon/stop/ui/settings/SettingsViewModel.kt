@@ -34,6 +34,7 @@ class SettingsViewModel(private val graph: AppGraph) : ViewModel() {
     fun undoAll(onDone: () -> Unit) {
         viewModelScope.launch {
             graph.daemon.call { it.resetRestrictions() }
+            graph.rules.clearRecents()
             graph.decide(graph.rules.all().keys, RuleMode.ALLOW)
             onDone()
         }

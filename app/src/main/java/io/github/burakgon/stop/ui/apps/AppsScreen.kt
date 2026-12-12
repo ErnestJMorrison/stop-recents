@@ -65,12 +65,13 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.burakgon.stop.R
 import io.github.burakgon.stop.data.SystemRoles
-import io.github.burakgon.stop.model.RuleMode
+import io.github.burakgon.stop.ui.apps.AppsViewModel.Bulk
 import io.github.burakgon.stop.ui.apps.AppsViewModel.Filter
 import io.github.burakgon.stop.ui.components.AppIcon
 import io.github.burakgon.stop.ui.graphViewModel
@@ -89,7 +90,7 @@ fun AppsScreen(
     var searching by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
-    var bulkMode by remember { mutableStateOf<RuleMode?>(null) }
+    var bulkMode by remember { mutableStateOf<Bulk?>(null) }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     LaunchedEffect(requestedFilter) {
@@ -148,11 +149,15 @@ fun AppsScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.menu_block_shown)) },
-                                onClick = { menuOpen = false; bulkMode = RuleMode.BLOCK },
+                                onClick = { menuOpen = false; bulkMode = Bulk.BLOCK },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_recents_shown)) },
+                                onClick = { menuOpen = false; bulkMode = Bulk.RECENTS },
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.menu_allow_shown)) },
-                                onClick = { menuOpen = false; bulkMode = RuleMode.ALLOW },
+                                onClick = { menuOpen = false; bulkMode = Bulk.ALLOW },
                             )
                         }
                     }
@@ -192,13 +197,17 @@ fun AppsScreen(
                         modifier = Modifier.fillMaxWidth().padding(48.dp),
                     )
                 }
-                else -> items(state.items, key = { it.app.packageName }) { item ->
+                else -> {
+                    item(key = "columns") { ColumnHeaders() }
+                    items(state.items, key = { it.app.packageName }) { item ->
                     AppRow(
                         item = item,
                         onToggle = { viewModel.setBlocked(item.app.packageName, it) },
+                        onToggleRecents = { viewModel.setRecents(item.app.packageName, it) },
                         onClick = { selected = item.app.packageName },
                         modifier = Modifier.animateItem(),
                     )
+                    }
                 }
             }
         }
@@ -219,15 +228,15 @@ fun AppsScreen(
     }
 
     bulkMode?.let { mode ->
-        val targets = state.items.filter { !it.isProtected && it.blocked != (mode == RuleMode.BLOCK) }.map { it.app.packageName }
+        val targets = viewModel.bulkTargets(state.items, mode)
         AlertDialog(
             onDismissRequest = { bulkMode = null },
             title = {
                 Text(
-                    if (mode == RuleMode.BLOCK) {
-                        pluralStringResource(R.plurals.apps_bulk_confirm_block, targets.size, targets.size)
-                    } else {
-                        pluralStringResource(R.plurals.apps_bulk_confirm_allow, targets.size, targets.size)
+                    when (mode) {
+                        Bulk.BLOCK -> pluralStringResource(R.plurals.apps_bulk_confirm_block, targets.size, targets.size)
+                        Bulk.RECENTS -> pluralStringResource(R.plurals.apps_bulk_confirm_recents, targets.size, targets.size)
+                        Bulk.ALLOW -> pluralStringResource(R.plurals.apps_bulk_confirm_allow, targets.size, targets.size)
                     }
                 )
             },
@@ -235,7 +244,7 @@ fun AppsScreen(
                 TextButton(
                     enabled = targets.isNotEmpty(),
                     onClick = {
-                        viewModel.decide(targets, mode)
+                        viewModel.applyBulk(targets, mode)
                         bulkMode = null
                     },
                 ) { Text(stringResource(R.string.apps_bulk_confirm)) }
@@ -285,6 +294,7 @@ private fun FilterRow(filter: Filter, counts: Map<Filter, Int>, onSelect: (Filte
                 when (option) {
                     Filter.ALL -> R.string.filter_all
                     Filter.BLOCKED -> R.string.filter_blocked
+                    Filter.RECENTS -> R.string.filter_recents
                     Filter.ALLOWED -> R.string.filter_allowed
                     Filter.NEW -> R.string.filter_new
                 }
@@ -307,6 +317,7 @@ private fun FilterRow(filter: Filter, counts: Map<Filter, Int>, onSelect: (Filte
 private fun AppRow(
     item: AppsViewModel.Item,
     onToggle: (Boolean) -> Unit,
+    onToggleRecents: (Boolean) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -315,9 +326,11 @@ private fun AppRow(
         item.isProtected -> stringResource(R.string.app_status_protected)
         item.isNew && item.blocked -> stringResource(R.string.app_status_new_blocked)
         item.isNew -> stringResource(R.string.app_status_new_allowed)
-        item.blocked && item.stopsToday > 0 ->
+        item.managed && item.stopsToday > 0 ->
             pluralStringResource(R.plurals.app_status_stops_today, item.stopsToday, item.stopsToday)
+        item.blocked && item.recents -> stringResource(R.string.app_status_both)
         item.blocked -> stringResource(R.string.app_status_blocked)
+        item.recents -> stringResource(R.string.app_status_recents)
         else -> stringResource(R.string.app_status_allowed)
     }
     ListItem(
@@ -345,15 +358,44 @@ private fun AppRow(
                 overflow = TextOverflow.Ellipsis,
                 color = when {
                     item.isNew -> MaterialTheme.colorScheme.tertiary
-                    item.blocked -> MaterialTheme.colorScheme.primary
+                    item.managed -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
         },
         trailingContent = {
-            Switch(checked = item.blocked, onCheckedChange = onToggle, enabled = !item.isProtected)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(RULE_COLUMN_WIDTH), contentAlignment = Alignment.Center) {
+                    Switch(checked = item.blocked, onCheckedChange = onToggle, enabled = !item.isProtected)
+                }
+                Box(Modifier.width(RULE_COLUMN_WIDTH), contentAlignment = Alignment.Center) {
+                    Switch(checked = item.recents, onCheckedChange = onToggleRecents, enabled = !item.isProtected)
+                }
+            }
         },
     )
+}
+
+private val RULE_COLUMN_WIDTH = 64.dp
+
+/** Titles for the two switch columns: the "after leaving" rule and the "swiped from Recents" rule. */
+@Composable
+private fun ColumnHeaders() {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 0.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Spacer(Modifier.weight(1f))
+        for (title in listOf(R.string.column_after_leaving, R.string.column_recents)) {
+            Text(
+                stringResource(title),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(RULE_COLUMN_WIDTH),
+            )
+        }
+    }
 }
 
 @Composable

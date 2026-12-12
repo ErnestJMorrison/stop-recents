@@ -29,6 +29,8 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
         val inUse: Boolean,
         /** elapsedRealtime at which the daemon stops it, or null. */
         val stopsAt: Long?,
+        /** Under the Recents rule only, and left alone because it's still in Recents. */
+        val keptInRecents: Boolean = false,
     )
 
     data class Recent(val event: StopEvent, val label: String)
@@ -66,7 +68,7 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
         val (runningApps, polledAt) = run
         State(
             loading = false,
-            blockedCount = rules.values.count { it.blocked && it.packageName in apps },
+            blockedCount = rules.values.count { it.managed && it.packageName in apps },
             stopsToday = todayEvents.size,
             wakeUpsToday = todayEvents.count { it.reason == StopReason.WOKE },
             undecided = rules.values.filter { !it.decided }.mapNotNull { apps[it.packageName] }.sortedBy { it.label.lowercase() },
@@ -77,6 +79,7 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
                     packageName = app.packageName,
                     inUse = app.inUse,
                     stopsAt = if (app.stopInMs >= 0) polledAt + app.stopInMs else null,
+                    keptInRecents = app.keptInRecents,
                 )
             }.sortedWith(compareBy({ it.stopsAt == null }, { it.stopsAt })),
             recent = recent.map { Recent(it, apps[it.packageName]?.label ?: it.packageName) },

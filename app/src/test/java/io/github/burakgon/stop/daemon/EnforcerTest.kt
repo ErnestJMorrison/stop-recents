@@ -24,6 +24,8 @@ class EnforcerTest {
         val forceStops = mutableListOf<String>()
         val events = mutableListOf<Pair<String, String>>()
         var nextTickIn: Long? = null
+        /** Packages with a task in Recents; null when the system can't say. */
+        var recentTasks: Set<String>? = emptySet()
 
         override fun now() = clock
         override fun scheduleTick(delayMs: Long) {
@@ -36,6 +38,7 @@ class EnforcerTest {
         override fun isStopped(packageName: String) = packageName in stoppedState
         override fun closedByUserSince(packages: List<String>, sinceMs: Long) =
             packages.any { (closedByUser[it] ?: Long.MIN_VALUE) >= sinceMs }
+        override fun recentTaskPackages() = recentTasks
         override fun forceStop(packageName: String): Boolean {
             forceStops += packageName
             stoppedState += packageName
@@ -361,5 +364,195 @@ class EnforcerTest {
         report(receiver)
         advanceTo(5_000 + Enforcer.WAKE_DELAY_MS)
         assertEquals(listOf(app to StopReasons.MANUAL, app to StopReasons.WOKE), host.events)
+    }
+
+    // --- "Swiped from Recents" rule ---
+
+    private fun recentsRule(blocked: Boolean = false, running: Map<Int, Int> = emptyMap()) {
+        enforcer.setPolicy(
+            Enforcer.Policy(
+                enabled = true,
+                graceMs = 60_000,
+                blocked = mapOf(app to DaemonConfig.Rule(appUid, blocked = blocked, recents = true)),
+            ),
+            running,
+        )
+    }
+
+    private fun swipeAway() {
+        host.recentTasks = emptySet()
+        enforcer.refreshRecents()
+    }
+
+    @Test
+    fun `recents rule keeps an app in the background as long as its task is in recents`() {
+        host.recentTasks = setOf(app)
+        recentsRule()
+        report(top)
+        host.clock = 1_000
+        report(cached)
+
+        advanceTo(10 * 60_000)
+        assertTrue(host.events.isEmpty())
+        assertTrue(app !in host.forceStops)
+    }
+
+    @Test
+    fun `recents rule stops the app the moment it is swiped away`() {
+        host.recentTasks = setOf(app)
+        recentsRule()
+        report(top)
+        host.clock = 1_000
+        report(cached)
+        host.clock = 2_000
+
+        swipeAway()
+        assertEquals(listOf(app to StopReasons.SWIPED), host.events)
+    }
+
+    @Test
+    fun `recents rule puts an app whose process already died in the stopped state when swiped`() {
+        host.recentTasks = setOf(app)
+        host.stoppedState.clear()
+        recentsRule()
+        report(top)
+        report(gone)
+
+        swipeAway()
+        assertEquals(listOf(app), host.forceStops)
+        assertTrue(host.events.isEmpty())
+    }
+
+    @Test
+    fun `after a swipe an app that starts on its own is stopped again`() {
+        host.recentTasks = setOf(app)
+        recentsRule()
+        report(top)
+        report(cached)
+        swipeAway()
+        host.events.clear()
+
+        host.clock = 10_000
+        report(receiver)
+        advanceTo(10_000 + Enforcer.WAKE_DELAY_MS)
+        assertEquals(listOf(app to StopReasons.WOKE), host.events)
+    }
+
+    @Test
+    fun `an app opened again gets its task back and is left alone`() {
+        recentsRule()
+        report(receiver)
+        // The user opens it before the debounce runs out; its new task shows up in Recents.
+        host.recentTasks = setOf(app)
+        report(top)
+        report(cached)
+
+        advanceTo(10 * 60_000)
+        assertTrue(host.events.isEmpty())
+    }
+
+    @Test
+    fun `a task that is not reported yet is found before stopping`() {
+        recentsRule()
+        report(top)
+        // The task-list callback hasn't arrived yet, but the system already lists the task.
+        host.recentTasks = setOf(app)
+        report(cached)
+
+        advanceTo(10 * 60_000)
+        assertTrue(host.events.isEmpty())
+    }
+
+    @Test
+    fun `an app on screen is not stopped when its task leaves recents`() {
+        host.recentTasks = setOf(app)
+        recentsRule()
+        report(top)
+
+        swipeAway()
+        assertTrue(host.events.isEmpty())
+    }
+
+    @Test
+    fun `nothing under only the recents rule is stopped when recents can't be read`() {
+        host.recentTasks = null
+        recentsRule()
+        report(receiver)
+
+        advanceTo(10 * 60_000)
+        assertTrue(host.events.isEmpty())
+    }
+
+    @Test
+    fun `under both rules the grace period still applies while the app is in recents`() {
+        host.recentTasks = setOf(app)
+        recentsRule(blocked = true)
+        report(top)
+        host.clock = 1_000
+        report(cached)
+
+        advanceTo(61_000)
+        assertEquals(listOf(app to StopReasons.LEFT), host.events)
+    }
+
+    @Test
+    fun `under both rules a swipe ends the grace period right away`() {
+        host.recentTasks = setOf(app)
+        recentsRule(blocked = true)
+        report(top)
+        host.clock = 1_000
+        report(cached)
+        host.clock = 5_000
+
+        swipeAway()
+        assertEquals(listOf(app to StopReasons.SWIPED), host.events)
+        advanceTo(61_000)
+        assertEquals(listOf(app to StopReasons.SWIPED), host.events)
+    }
+
+    @Test
+    fun `the after leaving rule alone ignores recents`() {
+        host.recentTasks = setOf(app)
+        report(top)
+        host.clock = 1_000
+        report(cached)
+        host.clock = 5_000
+
+        swipeAway()
+        assertTrue(host.events.isEmpty())
+        advanceTo(61_000)
+        assertEquals(listOf(app to StopReasons.LEFT), host.events)
+    }
+
+    @Test
+    fun `stop all also stops apps kept by recents`() {
+        host.recentTasks = setOf(app)
+        recentsRule()
+        report(top)
+        report(cached)
+
+        assertEquals(1, enforcer.stopAllInBackground())
+    }
+
+    @Test
+    fun `pausing protection forgets recents so resuming does not count old tasks as swiped`() {
+        host.recentTasks = setOf(app)
+        recentsRule()
+        enforcer.setPolicy(Enforcer.Policy(enabled = false), emptyMap())
+        host.recentTasks = emptySet()
+        host.stoppedState += app
+        recentsRule()
+
+        assertTrue(host.events.isEmpty())
+    }
+
+    @Test
+    fun `putting a running app under the recents rule keeps it while it is in recents`() {
+        host.recentTasks = setOf(app)
+        host.procStates[appUid] = cached
+        recentsRule(running = mapOf(appUid to cached))
+
+        advanceTo(10 * 60_000)
+        assertTrue(host.events.isEmpty())
     }
 }

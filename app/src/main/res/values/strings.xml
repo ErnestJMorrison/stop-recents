@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Stop</string>
+    <string name="app_name">Stop Recents</string>
 
     <!-- Navigation -->
     <string name="nav_home">Home</string>
@@ -66,6 +66,7 @@
     <string name="running_in_use">In use</string>
     <string name="running_stops_in">Stops in %1$s</string>
     <string name="running_stopping">Stopping…</string>
+    <string name="running_kept_in_recents">Kept while in Recents</string>
     <string name="home_recent">Recent activity</string>
     <string name="home_recent_empty">Nothing stopped yet. When a blocked app tries to run in the background, it shows up here.</string>
 
@@ -74,6 +75,7 @@
     <string name="reason_left">Kept running after you left</string>
     <string name="reason_running">Was running in the background</string>
     <string name="reason_manual">Stopped by you</string>
+    <string name="reason_swiped">Swiped away from Recents</string>
 
     <!-- Time and durations -->
     <string name="time_just_now">Just now</string>
@@ -90,11 +92,16 @@
     <string name="apps_title">Apps</string>
     <string name="apps_search_hint">Search apps</string>
     <string name="filter_all">All</string>
-    <string name="filter_blocked">Stopped</string>
+    <string name="filter_blocked">After leaving</string>
+    <string name="filter_recents">Recents</string>
     <string name="filter_allowed">Allowed</string>
     <string name="filter_new">New</string>
-    <string name="apps_hint">Apps that are switched on are stopped whenever you leave them.</string>
+    <string name="apps_hint">After leaving: stopped once you leave the app and its grace period runs out. Swiped from Recents: left running while it\'s in Recents, stopped the moment you swipe it away. Switch on either column, or both.</string>
+    <string name="column_after_leaving">After leaving</string>
+    <string name="column_recents">Swiped from Recents</string>
     <string name="app_status_blocked">Stopped when you leave it</string>
+    <string name="app_status_recents">Stopped when swiped from Recents</string>
+    <string name="app_status_both">Stopped after leaving or when swiped away</string>
     <string name="app_status_allowed">Can run in the background</string>
     <string name="app_status_new_blocked">New · stopped until you decide</string>
     <string name="app_status_new_allowed">New · allowed until you decide</string>
@@ -107,12 +114,17 @@
     <string name="app_system_badge">System</string>
     <string name="menu_show_system">Show system apps</string>
     <string name="menu_block_shown">Stop all shown in background</string>
+    <string name="menu_recents_shown">Stop all shown when swiped from Recents</string>
     <string name="menu_allow_shown">Allow all shown</string>
     <string name="apps_empty_search">No apps match “%1$s”</string>
     <string name="apps_empty_filter">Nothing here</string>
     <plurals name="apps_bulk_confirm_block">
         <item quantity="one">Stop %d app in the background?</item>
         <item quantity="other">Stop %d apps in the background?</item>
+    </plurals>
+    <plurals name="apps_bulk_confirm_recents">
+        <item quantity="one">Stop %d app when it\'s swiped from Recents?</item>
+        <item quantity="other">Stop %d apps when they\'re swiped from Recents?</item>
     </plurals>
     <plurals name="apps_bulk_confirm_allow">
         <item quantity="one">Let %d app run in the background?</item>
@@ -121,10 +133,12 @@
     <string name="apps_bulk_confirm">Apply</string>
 
     <!-- App details -->
-    <string name="detail_mode_block">Stop in background</string>
+    <string name="detail_mode_block">Stop after leaving</string>
     <string name="detail_mode_allow">Let it run</string>
     <string name="detail_mode_block_hint">Runs only while you use it. It can\'t wake itself up, and Play Store updates keep working.</string>
     <string name="detail_mode_allow_hint">Can run in the background, sync and send notifications.</string>
+    <string name="detail_recents_title">Stop when swiped from Recents</string>
+    <string name="detail_recents_hint">Keeps running while it\'s in Recents, even in the background. Swipe it away (or Clear all) and it\'s stopped right away, and it can\'t wake itself up until you open it again.</string>
     <string name="detail_grace_title">Grace period after you leave</string>
     <string name="detail_grace_default">Default · %1$s</string>
     <string name="detail_protected">Your phone needs this app, so Stop leaves it alone.</string>
@@ -209,7 +223,7 @@
     <string name="settings_section_about">About</string>
     <string name="settings_version">Version</string>
     <string name="settings_source">Source code</string>
-    <string name="settings_source_summary">github.com/burakgon/stop</string>
+    <string name="settings_source_summary">github.com/ErnestJMorrison/stop-recents (fork of burakgon/stop)</string>
     <string name="settings_license">License</string>
     <string name="settings_license_summary">GNU General Public License v3.0</string>
     <string name="settings_privacy">Privacy</string>

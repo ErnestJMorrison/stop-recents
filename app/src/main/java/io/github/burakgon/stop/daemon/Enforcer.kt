@@ -12,6 +12,12 @@ import io.github.burakgon.stop.daemon.ProcStateTable.Usage
  * it starts in the background on its own, or comes back after the user swiped it away from
  * Recents, it's stopped after a short debounce. Force-stopping also puts the app in Android's
  * stopped state, so its alarms, jobs and push messages are dropped until the user opens it again.
+ *
+ * Stop Recents adds a second rule, "Swiped from Recents" ([DaemonConfig.Rule.recents]). An app
+ * under only that rule is never stopped while one of its tasks is in Recents, however long it
+ * stays in the background. The moment its last task leaves Recents (swiped away, Clear all) it is
+ * force-stopped right away, and while it has no task in Recents, starting on its own gets it
+ * stopped again like any blocked app. An app under both rules is stopped by whichever comes first.
  */
 internal class Enforcer(private val host: Host, private val states: ProcStateTable) {
 
@@ -42,6 +48,12 @@ internal class Enforcer(private val host: Host, private val states: ProcStateTab
          */
         fun closedByUserSince(packages: List<String>, sinceMs: Long): Boolean
 
+        /**
+         * Packages that own a task in Recents right now (fresh from the system), or null when it
+         * can't be read. Only asked while some app is under the Recents rule.
+         */
+        fun recentTaskPackages(): Set<String>?
+
         fun forceStop(packageName: String): Boolean
 
         fun onStopped(packageName: String, reason: String, sinceLeftMs: Long, procState: Int)
@@ -51,9 +63,15 @@ internal class Enforcer(private val host: Host, private val states: ProcStateTab
         val enabled: Boolean = false,
         val graceMs: Long = 60_000,
         val allowOngoing: Boolean = false,
-        /** Blocked packages and their rules. Allowed and protected packages are absent. */
+        /**
+         * Packages under at least one rule ("after leaving" or "swiped from Recents") and their
+         * rules. Allowed and protected packages are absent.
+         */
         val blocked: Map<String, DaemonConfig.Rule> = emptyMap(),
-    )
+    ) {
+        /** Whether any app is under the Recents rule, so Recents has to be watched at all. */
+        val watchesRecents: Boolean get() = blocked.values.any { it.recents }
+    }
 
     private class Track {
         var procState = -1
@@ -88,6 +106,12 @@ internal class Enforcer(private val host: Host, private val states: ProcStateTab
     private val tracks = HashMap<Int, Track>()
 
     /**
+     * Packages that had a task in Recents at the last look, or null when unknown (protection off,
+     * no app under the Recents rule, or the system couldn't tell). Unknown never stops anything.
+     */
+    private var recents: Set<String>? = null
+
+    /**
      * Switches to [newPolicy]. [running] maps each running uid that has a blocked package to its
      * current process state; null when the system couldn't tell, in which case nothing that
      * depends on it (stopping apps that aren't running, re-evaluating) is done.
@@ -97,9 +121,19 @@ internal class Enforcer(private val host: Host, private val states: ProcStateTab
         policy = newPolicy
         if (!newPolicy.enabled) {
             tracks.clear()
+            recents = null
             return
         }
         tracks.keys.removeAll { blockedPackages(it).isEmpty() }
+        if (newPolicy.watchesRecents) {
+            // Only diff against a list taken while protection was on and Recents was watched;
+            // otherwise this is just the starting point.
+            val baseline = recents.takeIf { previous.enabled && previous.watchesRecents }
+            recents = null
+            updateRecents(host.recentTaskPackages(), baseline, previous)
+        } else {
+            recents = null
+        }
         val now = host.now()
         for ((uid, track) in tracks) {
             if (track.deadline != NONE && track.reason == StopReasons.LEFT) {
@@ -122,7 +156,10 @@ internal class Enforcer(private val host: Host, private val states: ProcStateTab
         // scheduled can't wake them up later.
         for ((pkg, rule) in newPolicy.blocked) {
             val newlyBlocked = !previous.enabled || pkg !in previous.blocked
-            if (newlyBlocked && rule.uid !in running) stopQuietly(pkg)
+            if (!newlyBlocked || rule.uid in running) continue
+            // Under the Recents rule alone, an app whose task is still in Recents may stay as it is.
+            if (!rule.blocked && recents?.contains(pkg) != false) continue
+            stopQuietly(pkg)
         }
         tick()
     }
@@ -146,14 +183,66 @@ internal class Enforcer(private val host: Host, private val states: ProcStateTab
     /** Re-checks a blocked package after it was updated, keeping it asleep if it isn't in use. */
     fun recheck(packageName: String) {
         if (!policy.enabled) return
-        val uid = policy.blocked[packageName]?.uid ?: return
+        val rule = policy.blocked[packageName] ?: return
+        val uid = rule.uid
         val state = host.currentProcState(uid) ?: return
-        if (states.classify(state, policy.allowOngoing) == Usage.GONE) {
+        val keptByRecents = !rule.blocked && recents?.contains(packageName) != false
+        if (states.classify(state, policy.allowOngoing) == Usage.GONE && !keptByRecents) {
             stopQuietly(packageName)
         } else {
             observe(uid, state, StopReasons.WOKE)
             tick()
         }
+    }
+
+    /**
+     * Re-reads Recents after the system reported a change to the task list. Apps under the Recents
+     * rule whose last task just left Recents are stopped right away.
+     */
+    fun refreshRecents() {
+        if (!policy.enabled || !policy.watchesRecents) {
+            recents = null
+            return
+        }
+        updateRecents(host.recentTaskPackages(), recents, policy)
+        tick()
+    }
+
+    private fun updateRecents(fresh: Set<String>?, before: Set<String>?, previousPolicy: Policy) {
+        if (fresh == null) return // Keep the last known list; an unreadable one proves nothing.
+        recents = fresh
+        if (before != null) {
+            for (pkg in before) {
+                if (pkg in fresh) continue
+                val rule = policy.blocked[pkg] ?: continue
+                if (!rule.recents || previousPolicy.blocked[pkg]?.recents != true) continue
+                swiped(pkg, rule)
+            }
+        }
+        // Apps under only the Recents rule may have lost or gained the protection of a task.
+        for ((uid, track) in tracks.entries.toList()) {
+            if (isRecentsOnly(uid)) observe(uid, track.procState, StopReasons.WOKE)
+        }
+    }
+
+    /** The app's last task left Recents: stop it now unless the user is still using it. */
+    private fun swiped(packageName: String, rule: DaemonConfig.Rule) {
+        if (host.isEssential(packageName)) return
+        val state = host.currentProcState(rule.uid) ?: tracks[rule.uid]?.procState ?: -1
+        val usage = states.classify(state, policy.allowOngoing)
+        // On screen or held by something the user relies on: the normal rules take over once that ends.
+        if (usage == Usage.USER || usage == Usage.HELD) return
+        if (host.isTopTaskOwnedBy(listOf(packageName))) return
+        val track = tracks[rule.uid]
+        val sinceLeft = track?.leftAt?.takeIf { it != NEVER }?.let { host.now() - it } ?: -1L
+        if (usage == Usage.GONE) {
+            // The swipe may have ended its process already; still put it in the stopped state.
+            stopQuietly(packageName)
+        } else if (host.forceStop(packageName)) {
+            host.onStopped(packageName, StopReasons.SWIPED, sinceLeft, state)
+            track?.let { it.recentStops.addLast(host.now()) }
+        }
+        track?.forgetUse()
     }
 
     fun tick() {
@@ -184,6 +273,15 @@ internal class Enforcer(private val host: Host, private val states: ProcStateTab
             if (states.classify(state, policy.allowOngoing) != Usage.BACKGROUND) {
                 track.deadline = NONE
                 continue
+            }
+            if (isRecentsOnly(uid)) {
+                // Ask again: a task created a moment ago (the app was just opened) may not have
+                // been reported yet. Unknown counts as being in Recents.
+                val fresh = host.recentTaskPackages()
+                if (fresh == null || blockedPackages(uid).any { it in fresh }) {
+                    track.deadline = NONE
+                    continue
+                }
             }
             if (host.isTopTaskOwnedBy(packages)) {
                 track.deadline = now + TOP_TASK_RECHECK_MS
@@ -248,6 +346,7 @@ internal class Enforcer(private val host: Host, private val states: ProcStateTab
                         inUse = track.inUse,
                         stopInMs = if (track.deadline == NONE) -1 else maxOf(0, track.deadline - now),
                         reason = if (track.deadline == NONE) null else track.reason,
+                        keptInRecents = track.deadline == NONE && isRecentsOnly(uid) && pkg in recents.orEmpty(),
                     )
                 }
             }
@@ -282,6 +381,19 @@ internal class Enforcer(private val host: Host, private val states: ProcStateTab
             }
             Usage.BACKGROUND -> {
                 track.inUse = false
+                if (isRecentsOnly(uid)) {
+                    val inRecents = recents?.let { r -> blockedPackages(uid).any { it in r } } ?: true
+                    if (inRecents) {
+                        track.deadline = NONE
+                        return
+                    }
+                    if (track.deadline != NONE) return
+                    // No task in Recents: it was swiped away (or never opened), so it may not run.
+                    track.reason = backgroundReason
+                    track.deadline = now + wakeDelay(track, now)
+                    host.scheduleTick(track.deadline - now)
+                    return
+                }
                 if (track.deadline != NONE) return
                 val grace = graceFor(uid)
                 var withinGrace = track.leftAt != NEVER && now - track.leftAt < grace
@@ -313,8 +425,15 @@ internal class Enforcer(private val host: Host, private val states: ProcStateTab
         return packages.filter { it in policy.blocked }
     }
 
+    /** Every blocked package of [uid] is under the Recents rule only (none under "after leaving"). */
+    private fun isRecentsOnly(uid: Int): Boolean {
+        val packages = blockedPackages(uid)
+        return packages.isNotEmpty() && packages.none { policy.blocked[it]?.blocked == true }
+    }
+
     private fun graceFor(uid: Int): Long =
-        blockedPackages(uid).mapNotNull { policy.blocked[it]?.graceMs }.minOrNull() ?: policy.graceMs
+        blockedPackages(uid).filter { policy.blocked[it]?.blocked == true }
+            .mapNotNull { policy.blocked[it]?.graceMs }.minOrNull() ?: policy.graceMs
 
     /**
      * Something that keeps restarting an app (another app binding to it, say) would otherwise

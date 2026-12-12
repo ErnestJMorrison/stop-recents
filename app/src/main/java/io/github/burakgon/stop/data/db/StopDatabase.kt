@@ -1,6 +1,8 @@
 package io.github.burakgon.stop.data.db
 
 import android.content.Context
+import androidx.room.AutoMigration
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -21,6 +23,8 @@ data class RuleEntity(
     val decided: Boolean,
     val graceSeconds: Int?,
     val updatedAt: Long,
+    /** Under the "swiped from Recents" rule ([mode] BLOCK is the "after leaving" rule). */
+    @ColumnInfo(defaultValue = "0") val recents: Boolean = false,
 )
 
 @Entity(tableName = "events", indices = [Index("time"), Index("packageName")])
@@ -86,7 +90,12 @@ interface EventDao {
     suspend fun deleteAll()
 }
 
-@Database(entities = [RuleEntity::class, EventEntity::class], version = 1)
+// Version 2 adds the Recents rule column; existing rules keep their meaning (BLOCK = "after leaving").
+@Database(
+    entities = [RuleEntity::class, EventEntity::class],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class StopDatabase : RoomDatabase() {
     abstract fun rules(): RuleDao
 

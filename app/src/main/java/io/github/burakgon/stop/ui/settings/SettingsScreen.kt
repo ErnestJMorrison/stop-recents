@@ -300,7 +300,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
 
 private enum class Dialog { GRACE, NEW_APPS, THEME, RESET }
 
-private const val SOURCE_URL = "https://github.com/burakgon/stop"
+private const val SOURCE_URL = "https://github.com/ErnestJMorrison/stop-recents"
 
 @Composable
 private fun Header(text: String) {

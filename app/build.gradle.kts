@@ -13,18 +13,24 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use(::load)
 }
 
-val appVersionName = "1.0.0"
+// Stop Recents: upstream Stop 1.0.0 plus the "swiped from Recents" rule.
+val appVersionName = "1.0.0-recents1"
 
 base {
-    archivesName = "stop-$appVersionName"
+    archivesName = "stop-recents-$appVersionName"
 }
+
+// -PunsignedRelease builds an unsigned release APK (signed afterwards, outside the build) when
+// there is no keystore.properties, instead of falling back to the debug key.
+val unsignedRelease = project.hasProperty("unsignedRelease")
 
 android {
     namespace = "io.github.burakgon.stop"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "io.github.burakgon.stop"
+        // Own id, so it installs beside the official Stop.
+        applicationId = "io.github.burakgon.stop.recents"
         minSdk = 28
         // Developed and tested against Android 17 (API 37) devices; targeting 37 can follow once
         // its behavior changes have been checked.
@@ -49,7 +55,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
+                ?: if (unsignedRelease) null else signingConfigs.getByName("debug")
         }
     }
 

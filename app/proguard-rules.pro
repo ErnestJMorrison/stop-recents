@@ -19,3 +19,5 @@
 -dontwarn android.os.ServiceManager
 -dontwarn com.android.internal.app.IAppOpsService
 -dontwarn com.android.internal.app.IAppOpsService$**
+-dontwarn android.app.ITaskStackListener
+-dontwarn android.app.ITaskStackListener$**

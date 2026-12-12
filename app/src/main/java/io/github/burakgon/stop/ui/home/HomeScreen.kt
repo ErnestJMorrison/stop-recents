@@ -255,6 +255,7 @@ private fun RunningRow(running: HomeViewModel.Running, now: Long, onStop: () -> 
         running.inUse -> stringResource(R.string.running_in_use)
         running.stopsAt != null && running.stopsAt > now -> stringResource(R.string.running_stops_in, countdownLabel(running.stopsAt - now))
         running.stopsAt != null -> stringResource(R.string.running_stopping)
+        running.keptInRecents -> stringResource(R.string.running_kept_in_recents)
         else -> stringResource(R.string.running_in_use)
     }
     ListItem(

@@ -1,3 +1,7 @@
+> **Stop Recents** is a fork of [burakgon/stop](https://github.com/burakgon/stop) by burakgon
+> (GPL-3.0). It adds a second rule, *Swiped from Recents*, next to Stop's own *After leaving*
+> rule. See [Stop Recents (this fork)](#stop-recents-this-fork) below; everything else is upstream.
+
 <p align="center">
   <img src="docs/icon.png" width="112" alt="Stop icon">
 </p>
@@ -166,6 +170,28 @@ published to GitHub Releases by the workflow in `.github/workflows/android.yml`,
 | `app/src/main/aidl` | The interface between the app and the helper |
 | `hidden-api` | Compile-only stubs for the Android framework's hidden interfaces |
 
+## Stop Recents (this fork)
+
+Stop Recents is [Stop](https://github.com/burakgon/stop) with one more rule. In the **Apps** screen
+every app has two switches, one per column, and you can turn on either, both or neither:
+
+- **After leaving** is Stop's own behavior: the app is force-stopped once you leave it and its
+  grace period runs out, and it's stopped again if it wakes up on its own.
+- **Swiped from Recents** is new: the app is left alone as long as it has a task in Recents, even
+  in the background and past any grace period. The moment you swipe it away (or tap *Clear all*),
+  it's force-stopped. While it has no task in Recents, it's stopped again if it starts on its own.
+- **Both:** whichever comes first stops it (the grace period after leaving, or a swipe).
+
+Protection on/off, the Quick Settings tile and the *stop all* shortcut cover both rules. The daemon
+listens to Android's task-list callbacks (`ITaskStackListener`) and reads the recent tasks only
+when that list changes, and only while some app is under the Recents rule, so the rule costs
+nothing when unused. If a phone refuses the listener, it reads Recents every 2 s while the screen is on.
+
+It has its own package name (`io.github.burakgon.stop.recents`) and label, so it installs beside
+the official app. Don't run both at once: uninstall the official Stop first, then allow Stop
+Recents in Shizuku. Releases: https://github.com/ErnestJMorrison/stop-recents/releases
+
 ## License
 
-Stop is free software, licensed under the [GNU General Public License v3.0](LICENSE).
+Stop is free software, licensed under the [GNU General Public License v3.0](LICENSE). Stop Recents
+is a modified version of Stop by burakgon, distributed under the same license.

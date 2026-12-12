@@ -70,7 +70,7 @@ class ActivityViewModel(private val graph: AppGraph) : ViewModel() {
         Filter.ALL -> true
         Filter.WOKE -> reason == StopReason.WOKE
         Filter.LEFT -> reason == StopReason.LEFT
-        Filter.MANUAL -> reason == StopReason.MANUAL || reason == StopReason.RUNNING
+        Filter.MANUAL -> reason == StopReason.MANUAL || reason == StopReason.RUNNING || reason == StopReason.SWIPED
     }
 
     /** [events] are newest first; runs of the same app and reason within an hour become one row. */

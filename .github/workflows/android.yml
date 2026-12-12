@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   build:
+    # Upstream's release pipeline. Stop Recents (this fork) builds with stop-recents.yml instead.
+    if: github.repository == 'burakgon/stop'
     runs-on: ubuntu-latest
     env:
       # Tags are signed and published only when the release key is in the repository secrets:

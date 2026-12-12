@@ -9,6 +9,6 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetClass="io.github.burakgon.stop.ui.StopAllActivity"
-            android:targetPackage="io.github.burakgon.stop" />
+            android:targetPackage="io.github.burakgon.stop.recents" />
     </shortcut>
 </shortcuts>

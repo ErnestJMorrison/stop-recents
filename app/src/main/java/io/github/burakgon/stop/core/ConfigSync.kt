@@ -100,6 +100,7 @@ class ConfigSync(
                     uid = app.uid,
                     blocked = rule.blocked && rule.packageName !in protected,
                     graceMs = rule.graceSeconds?.let { it * 1_000L },
+                    recents = rule.recents && rule.packageName !in protected,
                 )
             }.toMap(),
             protectedPackages = protected,

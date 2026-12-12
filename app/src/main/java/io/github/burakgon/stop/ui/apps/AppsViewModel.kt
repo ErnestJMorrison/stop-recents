@@ -25,7 +25,11 @@ import kotlinx.coroutines.launch
 
 class AppsViewModel(private val graph: AppGraph) : ViewModel() {
 
-    enum class Filter { ALL, BLOCKED, ALLOWED, NEW }
+    /** BLOCKED is the "after leaving" column, RECENTS the "swiped from Recents" one. */
+    enum class Filter { ALL, BLOCKED, RECENTS, ALLOWED, NEW }
+
+    /** What the overflow menu applies to every app shown. */
+    enum class Bulk { BLOCK, RECENTS, ALLOW }
 
     data class Item(
         val app: InstalledApp,
@@ -34,7 +38,14 @@ class AppsViewModel(private val graph: AppGraph) : ViewModel() {
         val integration: SystemRoles.Integration?,
         val stopsToday: Int,
     ) {
+        /** Under the "after leaving" rule. */
         val blocked: Boolean get() = !isProtected && rule?.blocked == true
+
+        /** Under the "swiped from Recents" rule. */
+        val recents: Boolean get() = !isProtected && rule?.recents == true
+
+        /** Under at least one rule. */
+        val managed: Boolean get() = blocked || recents
         val isNew: Boolean get() = rule != null && !rule.decided
     }
 
@@ -69,7 +80,7 @@ class AppsViewModel(private val graph: AppGraph) : ViewModel() {
     ) { (apps, rules, roles), counts, settings, query, filter ->
         val all = apps.values
             .filter { it.packageName != graph.context.packageName }
-            .filter { settings.showSystemApps || it.isUserFacing || rules[it.packageName]?.blocked == true }
+            .filter { settings.showSystemApps || it.isUserFacing || rules[it.packageName]?.managed == true }
             .map { app -> item(app, rules, roles, counts) }
         val matching = if (query.isBlank()) all else {
             val q = query.trim()
@@ -90,6 +101,34 @@ class AppsViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun decide(packageNames: List<String>, mode: RuleMode) {
         viewModelScope.launch { graph.decide(packageNames, mode) }
+    }
+
+    fun setRecents(packageName: String, recents: Boolean) = setRecents(listOf(packageName), recents)
+
+    fun setRecents(packageNames: List<String>, recents: Boolean) {
+        viewModelScope.launch { graph.setRecents(packageNames, recents) }
+    }
+
+    /** Apps the menu action would change among [items]. */
+    fun bulkTargets(items: List<Item>, bulk: Bulk): List<String> = items.filter { !it.isProtected }.filter {
+        when (bulk) {
+            Bulk.BLOCK -> !it.blocked
+            Bulk.RECENTS -> !it.recents
+            Bulk.ALLOW -> it.managed || it.isNew
+        }
+    }.map { it.app.packageName }
+
+    fun applyBulk(packageNames: List<String>, bulk: Bulk) {
+        viewModelScope.launch {
+            when (bulk) {
+                Bulk.BLOCK -> graph.decide(packageNames, RuleMode.BLOCK)
+                Bulk.RECENTS -> graph.setRecents(packageNames, true)
+                Bulk.ALLOW -> {
+                    graph.rules.setRecents(packageNames, false, RuleMode.ALLOW)
+                    graph.decide(packageNames, RuleMode.ALLOW)
+                }
+            }
+        }
     }
 
     fun setGrace(packageName: String, seconds: Int?) {
@@ -120,7 +159,8 @@ class AppsViewModel(private val graph: AppGraph) : ViewModel() {
     private fun Item.matches(filter: Filter) = when (filter) {
         Filter.ALL -> true
         Filter.BLOCKED -> blocked
-        Filter.ALLOWED -> !blocked
+        Filter.RECENTS -> recents
+        Filter.ALLOWED -> !managed
         Filter.NEW -> isNew
     }
 

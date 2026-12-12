@@ -23,8 +23,26 @@ class RulesRepository(private val dao: RuleDao) {
         val existing = dao.all().associateBy { it.packageName }
         val now = System.currentTimeMillis()
         dao.upsert(packageNames.map { pkg ->
-            RuleEntity(pkg, mode.name, decided = true, graceSeconds = existing[pkg]?.graceSeconds, updatedAt = now)
+            val old = existing[pkg]
+            RuleEntity(pkg, mode.name, decided = true, graceSeconds = old?.graceSeconds, updatedAt = now, recents = old?.recents ?: false)
         })
+    }
+
+    /** Puts [packageNames] under the "swiped from Recents" rule or takes them out of it. */
+    suspend fun setRecents(packageNames: Collection<String>, recents: Boolean, defaultMode: RuleMode) {
+        if (packageNames.isEmpty()) return
+        val existing = dao.all().associateBy { it.packageName }
+        val now = System.currentTimeMillis()
+        dao.upsert(packageNames.map { pkg ->
+            existing[pkg]?.copy(recents = recents, decided = true, updatedAt = now)
+                ?: RuleEntity(pkg, defaultMode.name, decided = true, graceSeconds = null, updatedAt = now, recents = recents)
+        })
+    }
+
+    /** Takes every app out of the "swiped from Recents" rule. */
+    suspend fun clearRecents() {
+        val withRecents = dao.all().filter { it.recents }
+        if (withRecents.isNotEmpty()) dao.upsert(withRecents.map { it.copy(recents = false) })
     }
 
     /** Adds rules for newly installed apps that still wait for a decision. */
@@ -55,5 +73,6 @@ class RulesRepository(private val dao: RuleDao) {
         decided = decided,
         graceSeconds = graceSeconds,
         updatedAt = updatedAt,
+        recents = recents,
     )
 }

@@ -15,8 +15,14 @@ data class AppRule(
     /** Overrides the global grace period when set. */
     val graceSeconds: Int?,
     val updatedAt: Long,
+    /** Under the "swiped from Recents" rule. */
+    val recents: Boolean = false,
 ) {
+    /** Under the "after leaving" rule. */
     val blocked: Boolean get() = mode == RuleMode.BLOCK
+
+    /** Under at least one of the two rules. */
+    val managed: Boolean get() = blocked || recents
 }
 
 data class InstalledApp(
@@ -58,7 +64,8 @@ enum class StopReason(val code: String) {
     WOKE(StopReasons.WOKE),
     LEFT(StopReasons.LEFT),
     RUNNING(StopReasons.RUNNING),
-    MANUAL(StopReasons.MANUAL);
+    MANUAL(StopReasons.MANUAL),
+    SWIPED(StopReasons.SWIPED);
 
     companion object {
         fun of(code: String): StopReason = entries.firstOrNull { it.code == code } ?: WOKE

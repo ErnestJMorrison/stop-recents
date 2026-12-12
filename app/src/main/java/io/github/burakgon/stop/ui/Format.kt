@@ -38,6 +38,7 @@ fun reasonLabel(reason: StopReason): String = stringResource(
         StopReason.LEFT -> R.string.reason_left
         StopReason.RUNNING -> R.string.reason_running
         StopReason.MANUAL -> R.string.reason_manual
+        StopReason.SWIPED -> R.string.reason_swiped
     }
 )
 

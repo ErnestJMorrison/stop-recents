@@ -41,6 +41,8 @@ internal class Daemon(private val selfPackage: String) {
     private var listener: IDaemonListener? = null
     private var pushedEventId = 0L
     private var observer: UidObserver? = null
+    private var taskListener: TaskListener? = null
+    private var recentsPolling = false
     private var tickAt = Long.MAX_VALUE
     private val uidPackages = HashMap<Int, Array<String>?>()
     private val trustedUids = HashSet<Int>()
@@ -83,6 +85,8 @@ internal class Daemon(private val selfPackage: String) {
             return packages.any { pkg -> system.lastClosedByUser(pkg, userId)?.let { it >= since } == true }
         }
 
+        override fun recentTaskPackages(): Set<String>? = system.recentTaskPackages(userId)
+
         override fun forceStop(packageName: String): Boolean {
             val stopped = system.forceStop(packageName, userId)
             if (stopped) reapplyRestrictions(packageName)
@@ -103,6 +107,18 @@ internal class Daemon(private val selfPackage: String) {
     private val tick: Runnable = Runnable {
         tickAt = Long.MAX_VALUE
         enforcer.tick()
+    }
+
+    /** Coalesces a burst of task-list changes (an app switch sends several) into one read. */
+    private val recentsChanged: Runnable = Runnable { enforcer.refreshRecents() }
+
+    /** Only when the task listener couldn't be registered: reads Recents while the screen is on. */
+    private val recentsPoll: Runnable = object : Runnable {
+        override fun run() {
+            if (!recentsPolling) return
+            if (system.isInteractive()) enforcer.refreshRecents()
+            handler.postDelayed(this, if (system.isInteractive()) RECENTS_POLL_MS else IDLE_POLL_INTERVAL_MS)
+        }
     }
 
     private val sweep: Runnable = object : Runnable {
@@ -139,6 +155,7 @@ internal class Daemon(private val selfPackage: String) {
     fun shutdown() {
         runOnHandler {
             observer?.let(system::unregisterUidObserver)
+            watchRecents(false)
             watcher.stop()
         }
     }
@@ -155,11 +172,14 @@ internal class Daemon(private val selfPackage: String) {
             uidPackages.clear()
             exemptSelf()
             val blocked = newConfig.rules.filter { (pkg, rule) ->
-                rule.blocked && pkg != selfPackage && pkg !in newConfig.protectedPackages && pkg !in ALWAYS_PROTECTED
+                rule.managed && pkg != selfPackage && pkg !in newConfig.protectedPackages && pkg !in ALWAYS_PROTECTED
             }
-            updateRestrictions(newConfig, if (newConfig.enabled) blocked else emptyMap())
+            // Extra restrictions are for the "after leaving" rule only: an app under the Recents rule
+            // alone is meant to keep working in the background while it's in Recents.
+            updateRestrictions(newConfig, if (newConfig.enabled) blocked.filterValues { it.blocked } else emptyMap())
             val policy = Enforcer.Policy(newConfig.enabled, newConfig.graceMs, newConfig.allowOngoing, blocked)
             enforcer.setPolicy(policy, if (newConfig.enabled) runningBlockedStates(blocked.values) else emptyMap())
+            watchRecents(policy.enabled && policy.watchesRecents)
             Log.i(TAG, "config: enabled=${newConfig.enabled} blocked=${blocked.size} grace=${newConfig.graceMs}ms")
         }
     }
@@ -236,6 +256,32 @@ internal class Daemon(private val selfPackage: String) {
         handler.post { enforcer.onProcState(uid, procState) }
     }
 
+    /**
+     * Listens to task-list changes only while some app is under the Recents rule and protection is
+     * on, so the rule costs nothing otherwise.
+     */
+    private fun watchRecents(watch: Boolean) {
+        if (watch) {
+            if (taskListener != null || recentsPolling) return
+            val listener = TaskListener {
+                handler.removeCallbacks(recentsChanged)
+                handler.postDelayed(recentsChanged, RECENTS_DEBOUNCE_MS)
+            }
+            if (system.registerTaskListener(listener)) {
+                taskListener = listener
+            } else {
+                recentsPolling = true
+                handler.postDelayed(recentsPoll, RECENTS_POLL_MS)
+            }
+        } else {
+            taskListener?.let(system::unregisterTaskListener)
+            taskListener = null
+            recentsPolling = false
+            handler.removeCallbacks(recentsPoll)
+            handler.removeCallbacks(recentsChanged)
+        }
+    }
+
     private fun sweepNow() {
         val cfg = config ?: return
         if (!cfg.enabled) return
@@ -280,7 +326,7 @@ internal class Daemon(private val selfPackage: String) {
                 // Reinstalled apps get a new uid; the app has to refresh its rules.
                 val uid = system.applicationInfo(pkg, cfg.userId)?.uid
                 if (uid != null && uid != rule.uid) forApp += pkg
-                if (rule.blocked) handler.postDelayed({ enforcer.recheck(pkg) }, RECHECK_AFTER_UPDATE_MS)
+                if (rule.managed) handler.postDelayed({ enforcer.recheck(pkg) }, RECHECK_AFTER_UPDATE_MS)
             }
         }
         if (forApp.isNotEmpty()) notifyApp(forApp)
@@ -321,6 +367,7 @@ internal class Daemon(private val selfPackage: String) {
         Log.i(TAG, "app was uninstalled, undoing restrictions and exiting")
         resetRestrictions()
         observer?.let(system::unregisterUidObserver)
+        watchRecents(false)
         exitProcess(0)
     }
 
@@ -415,5 +462,7 @@ internal class Daemon(private val selfPackage: String) {
         const val IDLE_POLL_INTERVAL_MS = 30_000L
         const val PUSH_DELAY_MS = 300L
         const val RECHECK_AFTER_UPDATE_MS = 5_000L
+        const val RECENTS_DEBOUNCE_MS = 150L
+        const val RECENTS_POLL_MS = 2_000L
     }
 }
