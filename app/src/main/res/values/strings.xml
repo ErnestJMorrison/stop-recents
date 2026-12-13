@@ -181,6 +181,9 @@
     <string name="settings_protection">Stop blocked apps</string>
     <string name="settings_protection_on">When you leave them, and when they try to run on their own</string>
     <string name="settings_protection_off">Paused. Blocked apps can run in the background.</string>
+    <string name="settings_tile_action">Quick Settings tile action</string>
+    <string name="settings_tile_action_stop_now">Stop now: stops blocked apps that are running</string>
+    <string name="settings_tile_action_start_pause">Start / Pause: turns Stop Recents on or off</string>
     <string name="settings_grace">Grace period</string>
     <string name="settings_grace_summary">Blocked apps may keep running for %1$s after you leave them</string>
     <string name="settings_grace_summary_none">Blocked apps are stopped right after you leave them</string>
@@ -273,6 +276,9 @@
     <string name="tile_label">Stop apps</string>
     <string name="tile_subtitle_ready">Tap to stop blocked apps</string>
     <string name="tile_subtitle_paused">Paused</string>
+    <string name="tile_subtitle_running">Running</string>
+    <string name="tile_toggle_running">Stop Recents is running</string>
+    <string name="tile_toggle_paused">Stop Recents is paused</string>
     <string name="shortcut_stop_all_short">Stop apps now</string>
     <string name="shortcut_stop_all_long">Stop blocked apps now</string>
     <string name="stop_all_unavailable">Stop can\'t reach Shizuku right now</string>

@@ -61,6 +61,7 @@ import io.github.burakgon.stop.core.ShizukuMonitor
 import io.github.burakgon.stop.model.GracePeriods
 import io.github.burakgon.stop.model.RuleMode
 import io.github.burakgon.stop.model.ThemeMode
+import io.github.burakgon.stop.model.TileAction
 import io.github.burakgon.stop.ui.components.openShizuku
 import io.github.burakgon.stop.ui.durationLabel
 import io.github.burakgon.stop.ui.graphViewModel
@@ -124,6 +125,13 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     summary = stringResource(R.string.settings_ongoing_summary),
                     checked = s.allowOngoing,
                     onCheckedChange = { on -> viewModel.update { it.copy(allowOngoing = on) } },
+                )
+            }
+            item {
+                SettingRow(
+                    title = stringResource(R.string.settings_tile_action),
+                    summary = stringResource(tileActionLabel(s.tileAction)),
+                    onClick = { dialog = Dialog.TILE_ACTION },
                 )
             }
 
@@ -282,6 +290,15 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             onSelect = { mode -> viewModel.update { it.copy(themeMode = mode) } },
             onDismiss = { dialog = null },
         )
+        Dialog.TILE_ACTION -> ChoiceDialog(
+            title = stringResource(R.string.settings_tile_action),
+            message = null,
+            options = TileAction.entries,
+            selected = s.tileAction,
+            label = { stringResource(tileActionLabel(it)) },
+            onSelect = { action -> viewModel.update { it.copy(tileAction = action) } },
+            onDismiss = { dialog = null },
+        )
         Dialog.RESET -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(stringResource(R.string.settings_reset_confirm_title)) },
@@ -298,7 +315,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
     }
 }
 
-private enum class Dialog { GRACE, NEW_APPS, THEME, RESET }
+private enum class Dialog { GRACE, NEW_APPS, THEME, TILE_ACTION, RESET }
 
 private const val SOURCE_URL = "https://github.com/ErnestJMorrison/stop-recents"
 
@@ -376,6 +393,11 @@ private fun themeLabel(mode: ThemeMode) = when (mode) {
     ThemeMode.SYSTEM -> R.string.theme_system
     ThemeMode.LIGHT -> R.string.theme_light
     ThemeMode.DARK -> R.string.theme_dark
+}
+
+private fun tileActionLabel(action: TileAction) = when (action) {
+    TileAction.STOP_NOW -> R.string.settings_tile_action_stop_now
+    TileAction.START_PAUSE -> R.string.settings_tile_action_start_pause
 }
 
 @Composable

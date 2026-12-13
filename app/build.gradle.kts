@@ -14,7 +14,7 @@ val keystoreProperties = Properties().apply {
 }
 
 // Stop Recents: upstream Stop 1.0.0 plus the "swiped from Recents" rule.
-val appVersionName = "1.0.0-recents1"
+val appVersionName = "1.0.0-recents2"
 
 base {
     archivesName = "stop-recents-$appVersionName"
@@ -35,7 +35,7 @@ android {
         // Developed and tested against Android 17 (API 37) devices; targeting 37 can follow once
         // its behavior changes have been checked.
         targetSdk = 36
-        versionCode = 1
+        versionCode = 2
         versionName = appVersionName
     }
 

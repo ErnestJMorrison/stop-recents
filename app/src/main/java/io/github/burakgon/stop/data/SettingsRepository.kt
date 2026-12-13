@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import io.github.burakgon.stop.model.AppSettings
 import io.github.burakgon.stop.model.RuleMode
 import io.github.burakgon.stop.model.ThemeMode
+import io.github.burakgon.stop.model.TileAction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -38,6 +39,7 @@ class SettingsRepository(context: Context) {
             prefs[SHOW_SYSTEM_APPS] = next.showSystemApps
             prefs[THEME_MODE] = next.themeMode.name
             prefs[DYNAMIC_COLOR] = next.dynamicColor
+            prefs[TILE_ACTION] = next.tileAction.name
         }
     }
 
@@ -54,6 +56,7 @@ class SettingsRepository(context: Context) {
             showSystemApps = this[SHOW_SYSTEM_APPS] ?: defaults.showSystemApps,
             themeMode = this[THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: defaults.themeMode,
             dynamicColor = this[DYNAMIC_COLOR] ?: defaults.dynamicColor,
+            tileAction = this[TILE_ACTION]?.let { runCatching { TileAction.valueOf(it) }.getOrNull() } ?: defaults.tileAction,
         )
     }
 
@@ -68,5 +71,6 @@ class SettingsRepository(context: Context) {
         val SHOW_SYSTEM_APPS = booleanPreferencesKey("show_system_apps")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val TILE_ACTION = stringPreferencesKey("tile_action")
     }
 }

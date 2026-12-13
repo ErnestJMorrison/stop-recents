@@ -20,11 +20,15 @@ import io.github.burakgon.stop.data.SystemRoles
 import io.github.burakgon.stop.data.db.StopDatabase
 import io.github.burakgon.stop.model.RuleMode
 import io.github.burakgon.stop.notifications.Notifications
+import io.github.burakgon.stop.tile.StopTileService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -74,6 +78,13 @@ class AppGraph(val context: Context) {
                     packageEvents.reconcile()
                 }
             }
+        }
+        scope.launch {
+            // Keep the Quick Settings tile in step with the master switch and the tile setting.
+            settings.settings.map { it.protectionEnabled to it.tileAction }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { StopTileService.requestUpdate(context) }
         }
         scope.launch {
             var wasReady = false

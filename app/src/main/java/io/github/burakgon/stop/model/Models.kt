@@ -6,6 +6,14 @@ enum class RuleMode { BLOCK, ALLOW }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** What tapping the Quick Settings tile does. */
+enum class TileAction {
+    /** Stop every blocked app running in the background right now. */
+    STOP_NOW,
+    /** Turn protection (the master switch) on or off. */
+    START_PAUSE,
+}
+
 /** What the user decided for one app. Apps without a rule are new or are system apps. */
 data class AppRule(
     val packageName: String,
@@ -53,6 +61,7 @@ data class AppSettings(
     val showSystemApps: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
+    val tileAction: TileAction = TileAction.STOP_NOW,
 )
 
 /** Choices offered for how long a blocked app may keep running after you leave it. */
